@@ -14,29 +14,35 @@ class ResultVisualizer:
         self.results_dir.mkdir(exist_ok=True)
     
     def plot_histogram(self, histogram_df: pd.DataFrame, timeframe: str, is_long: bool = True):
-        """Plot gain histogram vs target percentage."""
-        fig, ax = plt.subplots(figsize=(10, 6))
-        ax.bar(histogram_df['target_pct'], histogram_df['total_gain'], width=0.8, alpha=0.7)
-        ax.set_xlabel('Target Take-Profit %')
-        ax.set_ylabel('Total Gain (normalized)')
-        ax.set_title(f'{"Long" if is_long else "Short"} Optimization Histogram - {timeframe}')
-        ax.grid(True, alpha=0.3)
+        """Plot both arithmetic and compound gain histograms."""
+        fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(12, 8), sharex=True)
         
-        # Highlight optimal
-        optimal_idx = histogram_df['total_gain'].idxmax()
-        optimal_pct = histogram_df.loc[optimal_idx, 'target_pct']
-        optimal_gain = histogram_df.loc[optimal_idx, 'total_gain']
-        ax.axvline(optimal_pct, color='red', linestyle='--', label=f'Optimal: {optimal_pct:.2f}%')
-        ax.legend()
+        # Arithmetic sum
+        ax1.bar(histogram_df['target_pct'], histogram_df['total_gain_arith'], width=0.8, alpha=0.7, color='blue')
+        ax1.set_ylabel('Total Gain (Arithmetic Sum)')
+        ax1.set_title(f'{"Long" if is_long else "Short"} Optimization - {timeframe}')
+        ax1.grid(True, alpha=0.3)
+        optimal_arith = histogram_df.loc[histogram_df['total_gain_arith'].idxmax(), 'target_pct']
+        ax1.axvline(optimal_arith, color='blue', linestyle='--', label=f'Optimal arith: {optimal_arith:.2f}%')
+        ax1.legend()
         
-        filename = self.results_dir / f"histogram_{'long' if is_long else 'short'}_{timeframe}.png"
+        # Compound growth
+        ax2.bar(histogram_df['target_pct'], histogram_df['total_gain_compound'], width=0.8, alpha=0.7, color='green')
+        ax2.set_xlabel('Target Take-Profit %')
+        ax2.set_ylabel('Total Gain (Compound)')
+        ax2.grid(True, alpha=0.3)
+        optimal_compound = histogram_df.loc[histogram_df['total_gain_compound'].idxmax(), 'target_pct']
+        ax2.axvline(optimal_compound, color='green', linestyle='--', label=f'Optimal compound: {optimal_compound:.2f}%')
+        ax2.legend()
+        
+        filename = self.results_dir / f"histogram_both_{'long' if is_long else 'short'}_{timeframe}.png"
         plt.tight_layout()
         plt.savefig(filename, dpi=150)
         plt.close()
         print(f"Saved histogram to {filename}")
     
     def plot_optimal_curve(self, summary_files: List[str]):
-        """Plot optimal percentage across timeframes."""
+        """Plot optimal percentage across timeframes for both arithmetic and compound."""
         records = []
         for filepath in summary_files:
             df = pd.read_csv(filepath)
@@ -46,17 +52,21 @@ class ResultVisualizer:
         summary = pd.concat(records, ignore_index=True)
         
         fig, ax = plt.subplots(figsize=(12, 6))
-        long_data = summary[summary['is_long'] == True]
-        ax.plot(long_data['timeframe'], long_data['optimal_pct'], marker='o', label='Long', linewidth=2)
+        long_data = summary[summary['mode'] == 'long']
         
-        if 'short_pct' in summary.columns:
-            short_data = summary[summary['is_long'] == False]
-            if len(short_data) > 0:
-                ax.plot(short_data['timeframe'], short_data['optimal_pct'], marker='s', label='Short', linewidth=2)
+        # Plot arithmetic optimal
+        ax.plot(long_data['timeframe'], long_data['optimal_pct_arith'], marker='o', label='Long (Arith)', linewidth=2, color='blue')
+        # Plot compound optimal
+        ax.plot(long_data['timeframe'], long_data['optimal_pct_compound'], marker='s', label='Long (Compound)', linewidth=2, color='green')
+        
+        if 'short' in summary['mode'].values:
+            short_data = summary[summary['mode'] == 'short']
+            ax.plot(short_data['timeframe'], short_data['optimal_pct_arith'], marker='o', label='Short (Arith)', linewidth=2, color='red', linestyle='--')
+            ax.plot(short_data['timeframe'], short_data['optimal_pct_compound'], marker='s', label='Short (Compound)', linewidth=2, color='orange', linestyle='--')
         
         ax.set_xlabel('Timeframe')
         ax.set_ylabel('Optimal Take-Profit %')
-        ax.set_title('Optimal Percentage by Timeframe')
+        ax.set_title('Optimal Percentage by Timeframe (Arithmetic vs Compound)')
         ax.legend()
         ax.grid(True, alpha=0.3)
         plt.xticks(rotation=45)
@@ -137,7 +147,7 @@ def main():
     elif args.action == 'curve':
         import glob
         summary_files = glob.glob(f"{args.results}/optimization_summary_*.csv")
-        viz.plot_optimal_curve(summary_files)
+        viz.plot_optimal_curve([str(f) for f in summary_files])
     
     elif args.action == 'report':
         viz.generate_report(f"{args.results}/combined_summary.csv")

@@ -18,20 +18,22 @@ class LimitOptimizer:
     def compute_gain_histogram(self, df: pd.DataFrame, is_long: bool = True) -> pd.DataFrame:
         """
         For each target percentage, simulate limit orders across all candles.
-        Returns a DataFrame with total gain for each percentage.
+        Returns a DataFrame with both arithmetic sum and compound total gain.
         """
         results = []
         
         if is_long:
-            price_move_series = df['high_open_pct']  # potential upside
+            price_move_series = df['high_open_pct']
         else:
-            price_move_series = df['low_open_pct']   # potential downside (negative)
+            price_move_series = df['low_open_pct']
         
         for target_pct in tqdm(self.gain_percentages, desc="Optimizing percentages"):
-            total_gain = 0.0
+            total_gain_arith = 0.0
+            compound_factor = 1.0
             fills = 0
+            per_trade_gains = []  # for potential Sharpe later
+            
             for idx, (open_price, move_pct) in enumerate(zip(df['open'], price_move_series)):
-                # Determine if limit order would fill during the candle
                 if is_long:
                     threshold = target_pct / 100.0
                     fill_condition = move_pct >= threshold
@@ -40,28 +42,27 @@ class LimitOptimizer:
                     fill_condition = move_pct <= threshold
                 
                 if fill_condition:
-                    # Filled at open + target% (with slippage)
                     fill_price = open_price * (1 + threshold) * (1 + self.slippage)
-                    # For long: sell at fill price; for short: buy back at fill price
                     gain = (fill_price - open_price) / open_price if is_long else (open_price - fill_price) / open_price
                     fills += 1
                 else:
-                    # Fallback: use close price
                     close_price = df.iloc[idx]['close']
                     gain = (close_price - open_price) / open_price if is_long else (open_price - close_price) / open_price
                 
-                # Subtract fees (entry + exit)
                 gain -= 2 * self.fee_rate
-                total_gain += gain
+                total_gain_arith += gain
+                compound_factor *= (1 + gain)
+                per_trade_gains.append(gain)
             
-            # Compute metrics
+            total_gain_compound = compound_factor - 1.0
             win_rate = fills / len(df) if is_long else (len(df) - fills) / len(df)
-            avg_gain = total_gain / len(df)
+            avg_gain_arith = total_gain_arith / len(df)
             
             results.append({
                 'target_pct': target_pct,
-                'total_gain': total_gain,
-                'avg_gain_per_trade': avg_gain,
+                'total_gain_arith': total_gain_arith,
+                'total_gain_compound': total_gain_compound,
+                'avg_gain_per_trade': avg_gain_arith,
                 'fills': fills,
                 'fill_rate': fills / len(df),
                 'win_rate': win_rate if is_long else 1 - win_rate,
@@ -70,11 +71,10 @@ class LimitOptimizer:
         
         return pd.DataFrame(results)
     
-    def find_optimal_percentage(self, histogram_df: pd.DataFrame, metric: str = 'total_gain') -> float:
-        """Return the target percentage that maximizes the given metric."""
+    def find_optimal_percentage(self, histogram_df: pd.DataFrame, metric: str = 'total_gain_arith') -> float:
+        """Return the target percentage that maximizes the given metric.
+        metric can be 'total_gain_arith' or 'total_gain_compound' or 'sharpe_ratio' (not implemented)"""
         if metric == 'sharpe_ratio':
-            # Approximation: assume zero risk-free rate, use sqrt(n) * mean / std
-            # For simplicity, we'll use avg_gain / (std of gains) - need per-trade array
             raise NotImplementedError("Sharpe requires storing per-trade gains")
         idx = histogram_df[metric].idxmax()
         return histogram_df.loc[idx, 'target_pct']
@@ -82,18 +82,24 @@ class LimitOptimizer:
     def optimize_timeframe(self, df: pd.DataFrame, is_long: bool = True) -> Dict:
         """Run optimization for a single timeframe DataFrame."""
         histogram = self.compute_gain_histogram(df, is_long)
-        optimal_pct = self.find_optimal_percentage(histogram)
         
-        best_row = histogram[histogram['target_pct'] == optimal_pct].iloc[0]
+        # Find optimal for both arithmetic and compound
+        optimal_arith = self.find_optimal_percentage(histogram, 'total_gain_arith')
+        optimal_compound = self.find_optimal_percentage(histogram, 'total_gain_compound')
+        
+        best_arith = histogram[histogram['target_pct'] == optimal_arith].iloc[0]
+        best_compound = histogram[histogram['target_pct'] == optimal_compound].iloc[0]
         
         return {
             'timeframe': self.config.get('timeframe', 'unknown'),
             'is_long': is_long,
-            'optimal_pct': optimal_pct,
-            'expected_total_gain': best_row['total_gain'],
-            'expected_avg_gain': best_row['avg_gain_per_trade'],
-            'fill_rate': best_row['fill_rate'],
-            'win_rate': best_row['win_rate'],
+            'optimal_pct_arith': optimal_arith,
+            'optimal_pct_compound': optimal_compound,
+            'expected_total_gain_arith': best_arith['total_gain_arith'],
+            'expected_total_gain_compound': best_compound['total_gain_compound'],
+            'expected_avg_gain': best_arith['avg_gain_per_trade'],
+            'fill_rate': best_arith['fill_rate'],
+            'win_rate': best_arith['win_rate'],
             'histogram': histogram
         }
 

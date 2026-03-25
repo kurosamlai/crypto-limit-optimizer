@@ -66,12 +66,14 @@ def main():
         optimizer.config['timeframe'] = tf
         
         long_res = optimizer.optimize_timeframe(df, is_long=True)
-        print(f"  Long: optimal={long_res['optimal_pct']:.2f}%, total gain={long_res['expected_total_gain']:.2%}")
+        print(f"  Long: optimal (arith)={long_res['optimal_pct_arith']:.2f}%, (compound)={long_res['optimal_pct_compound']:.2f}%")
+        print(f"        total gain: arith={long_res['expected_total_gain_arith']:.2%}, compound={long_res['expected_total_gain_compound']:.2%}")
         optimal_params[tf] = {'long': long_res}
         
         if config['short_enabled']:
             short_res = optimizer.optimize_timeframe(df, is_long=False)
-            print(f"  Short: optimal={short_res['optimal_pct']:.2f}%, total gain={short_res['expected_total_gain']:.2%}")
+            print(f"  Short: optimal (arith)={short_res['optimal_pct_arith']:.2f}%, (compound)={short_res['optimal_pct_compound']:.2f}%")
+            print(f"        total gain: arith={short_res['expected_total_gain_arith']:.2%}, compound={short_res['expected_total_gain_compound']:.2%}")
             optimal_params[tf]['short'] = short_res
     
     # Save optimization summary
@@ -81,8 +83,10 @@ def main():
         summary_records.append({
             'timeframe': tf,
             'mode': 'long',
-            'optimal_pct': long['optimal_pct'],
-            'total_gain': long['expected_total_gain'],
+            'optimal_pct_arith': long['optimal_pct_arith'],
+            'optimal_pct_compound': long['optimal_pct_compound'],
+            'total_gain_arith': long['expected_total_gain_arith'],
+            'total_gain_compound': long['expected_total_gain_compound'],
             'avg_gain': long['expected_avg_gain'],
             'fill_rate': long['fill_rate'],
             'win_rate': long['win_rate']
@@ -92,8 +96,10 @@ def main():
             summary_records.append({
                 'timeframe': tf,
                 'mode': 'short',
-                'optimal_pct': short['optimal_pct'],
-                'total_gain': short['expected_total_gain'],
+                'optimal_pct_arith': short['optimal_pct_arith'],
+                'optimal_pct_compound': short['optimal_pct_compound'],
+                'total_gain_arith': short['expected_total_gain_arith'],
+                'total_gain_compound': short['expected_total_gain_compound'],
                 'avg_gain': short['expected_avg_gain'],
                 'fill_rate': short['fill_rate'],
                 'win_rate': short['win_rate']
