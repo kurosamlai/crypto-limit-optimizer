@@ -1,0 +1,11 @@
+{
+  "timeframes": ["1m", "5m", "15m", "1h", "4h", "1d"],
+  "lookback_candles": 1000,
+  "gain_percentages": [0.1, 0.2, 0.5, 1, 2, 3, 5, 8, 10],
+  "fallback_at_close": true,
+  "short_enabled": true,
+  "fee_rate": 0.001,
+  "slippage": 0.0005,
+  "volume_filter": true,
+  "min_volume_usdt": 1000000
+}

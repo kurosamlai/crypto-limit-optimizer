@@ -1,0 +1,53 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual environments
+venv/
+.venv
+env/
+ENV/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~#
+
+# Jupyter
+.ipynb_checkpoints/
+*.ipynb
+
+# Data
+data/*.csv  # Keep large data out of git; use data/README.md to describe source
+results/*.png
+results/*.html
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Configs with secrets
+configs/secrets.yaml

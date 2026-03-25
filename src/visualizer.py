@@ -1,0 +1,146 @@
+"""
+Visualization module for optimization results.
+"""
+
+import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
+from pathlib import Path
+import os
+
+class ResultVisualizer:
+    def __init__(self, results_dir: str = "results"):
+        self.results_dir = Path(results_dir)
+        self.results_dir.mkdir(exist_ok=True)
+    
+    def plot_histogram(self, histogram_df: pd.DataFrame, timeframe: str, is_long: bool = True):
+        """Plot gain histogram vs target percentage."""
+        fig, ax = plt.subplots(figsize=(10, 6))
+        ax.bar(histogram_df['target_pct'], histogram_df['total_gain'], width=0.8, alpha=0.7)
+        ax.set_xlabel('Target Take-Profit %')
+        ax.set_ylabel('Total Gain (normalized)')
+        ax.set_title(f'{"Long" if is_long else "Short"} Optimization Histogram - {timeframe}')
+        ax.grid(True, alpha=0.3)
+        
+        # Highlight optimal
+        optimal_idx = histogram_df['total_gain'].idxmax()
+        optimal_pct = histogram_df.loc[optimal_idx, 'target_pct']
+        optimal_gain = histogram_df.loc[optimal_idx, 'total_gain']
+        ax.axvline(optimal_pct, color='red', linestyle='--', label=f'Optimal: {optimal_pct:.2f}%')
+        ax.legend()
+        
+        filename = self.results_dir / f"histogram_{'long' if is_long else 'short'}_{timeframe}.png"
+        plt.tight_layout()
+        plt.savefig(filename, dpi=150)
+        plt.close()
+        print(f"Saved histogram to {filename}")
+    
+    def plot_optimal_curve(self, summary_files: List[str]):
+        """Plot optimal percentage across timeframes."""
+        records = []
+        for filepath in summary_files:
+            df = pd.read_csv(filepath)
+            df['timeframe'] = os.path.basename(filepath).split('_')[-1].replace('.csv', '')
+            records.append(df)
+        
+        summary = pd.concat(records, ignore_index=True)
+        
+        fig, ax = plt.subplots(figsize=(12, 6))
+        long_data = summary[summary['is_long'] == True]
+        ax.plot(long_data['timeframe'], long_data['optimal_pct'], marker='o', label='Long', linewidth=2)
+        
+        if 'short_pct' in summary.columns:
+            short_data = summary[summary['is_long'] == False]
+            if len(short_data) > 0:
+                ax.plot(short_data['timeframe'], short_data['optimal_pct'], marker='s', label='Short', linewidth=2)
+        
+        ax.set_xlabel('Timeframe')
+        ax.set_ylabel('Optimal Take-Profit %')
+        ax.set_title('Optimal Percentage by Timeframe')
+        ax.legend()
+        ax.grid(True, alpha=0.3)
+        plt.xticks(rotation=45)
+        
+        filename = self.results_dir / "optimal_percentages_by_timeframe.png"
+        plt.tight_layout()
+        plt.savefig(filename, dpi=150)
+        plt.close()
+        print(f"Saved optimal curve to {filename}")
+    
+    def plot_equity_curve(self, backtest_results: pd.DataFrame):
+        """Plot equity curve from walk-forward backtest."""
+        if 'period_start' not in backtest_results.columns:
+            print("No backtest results to plot")
+            return
+        
+        fig, ax = plt.subplots(figsize=(12, 6))
+        for mode in backtest_results['mode'].unique():
+            subset = backtest_results[backtest_results['mode'] == mode].sort_values('period_start')
+            ax.plot(subset['period_start'], subset['final_capital'].cumprod(), label=mode, marker='o')
+        
+        ax.set_xlabel('Time')
+        ax.set_ylabel('Equity (normalized)')
+        ax.set_title('Walk-Forward Equity Curve')
+        ax.legend()
+        ax.grid(True, alpha=0.3)
+        
+        filename = self.results_dir / "equity_curve.png"
+        plt.tight_layout()
+        plt.savefig(filename, dpi=150)
+        plt.close()
+        print(f"Saved equity curve to {filename}")
+    
+    def generate_report(self, summary_csv: str, output_html: str = "results/report.html"):
+        """Generate an HTML report with key metrics."""
+        summary = pd.read_csv(summary_csv)
+        
+        html = """
+        <html>
+        <head>
+            <title>Crypto Limit Optimizer Report</title>
+            <style>body { font-family: Arial; margin: 40px; } table { border-collapse: collapse; width: 100%; } th, td { border: 1px solid #ddd; padding: 8px; text-align: left; } th { background-color: #4CAF50; color: white; }</style>
+        </head>
+        <body>
+            <h1>Crypto Limit Order Optimization Report</h1>
+        """
+        html += summary.to_html(index=False)
+        html += """
+            <h2>Plots</h2>
+            <img src="optimal_percentages_by_timeframe.png" width="800"><br><br>
+            <!-- Add more images as needed -->
+        </body>
+        </html>
+        """
+        
+        with open(output_html, 'w') as f:
+            f.write(html)
+        print(f"Generated HTML report: {output_html}")
+
+def main():
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--results', default='results', help='Results directory')
+    parser.add_argument('--action', choices=['histogram', 'curve', 'report'], required=True)
+    parser.add_argument('--input', help='Input CSV file (for histogram)')
+    parser.add_argument('--timeframe', help='Timeframe label (for histogram)')
+    parser.add_argument('--is_long', type=bool, default=True, help='Long or short (for histogram)')
+    args = parser.parse_args()
+    
+    viz = ResultVisualizer(args.results)
+    
+    if args.action == 'histogram':
+        if not args.input:
+            raise ValueError("--input required for histogram")
+        df = pd.read_csv(args.input)
+        viz.plot_histogram(df, args.timeframe or 'unknown', args.is_long)
+    
+    elif args.action == 'curve':
+        import glob
+        summary_files = glob.glob(f"{args.results}/optimization_summary_*.csv")
+        viz.plot_optimal_curve(summary_files)
+    
+    elif args.action == 'report':
+        viz.generate_report(f"{args.results}/combined_summary.csv")
+
+if __name__ == "__main__":
+    main()
