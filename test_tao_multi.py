@@ -3,11 +3,11 @@
 Comprehensive TAO/USD test script across multiple timeframes.
 
 Generates for each timeframe (5m, 15m, 1h, 4h, 1d):
-  1. Histogram (arith + compound) - bar chart
+  1. Raw histogram (frequency) - distribution of (high-open)/open
   2. Spectrum graph (line chart) - total gain vs target % (arith & compound)
-  3. CSV: histogram data + summary
+  3. CSV outputs for both
 
-Outputs organized in results/ by timeframe.
+Outputs organized in results_tao/ by timeframe.
 """
 
 import argparse
@@ -17,59 +17,60 @@ import matplotlib.pyplot as plt
 from pathlib import Path
 import sys
 import os
+import logging
+
+# Configure logging
+logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s: %(message)s')
+logger = logging.getLogger(__name__)
 
 sys.path.append('src')
 from data_fetcher import CryptoDataFetcher
 from optimizer import LimitOptimizer
 import yaml
 
-def plot_histogram(histogram_df, timeframe, is_long, output_dir):
-    """Combined histogram (arith + compound) as dual-axis or subplots."""
-    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(12, 8), sharex=True)
+def plot_raw_histogram(raw_hist_df, timeframe, is_long, output_dir):
+    """Plot frequency histogram of raw price moves."""
+    fig, ax = plt.subplots(figsize=(10, 5))
+    bin_centers = raw_hist_df['bin_center'].values
+    counts = raw_hist_df['count'].values
     
-    bin_centers = histogram_df['target_pct'].values
+    # Determine bar width from bin spacing
     if len(bin_centers) > 1:
         diffs = np.diff(np.sort(bin_centers))
         width = np.median(diffs) * 0.8
     else:
         width = 0.1
     
-    # Arithmetic sum
-    ax1.bar(histogram_df['target_pct'], histogram_df['total_gain_arith'], width=width, alpha=0.7, color='blue')
-    ax1.set_ylabel('Total Gain (Arithmetic Sum)')
-    ax1.set_title(f'{"Long" if is_long else "Short"} Histogram - {timeframe}')
-    ax1.grid(True, alpha=0.3)
-    opt_arith = histogram_df.loc[histogram_df['total_gain_arith'].idxmax(), 'target_pct']
-    ax1.axvline(opt_arith, color='blue', linestyle='--', label=f'Optimal: {opt_arith:.2f}%')
-    ax1.legend()
+    ax.bar(bin_centers, counts, width=width, alpha=0.7, color='steelblue')
+    ax.set_xlabel('Price Move % (high-open)/open' if is_long else 'Price Move % (open-low)/open')
+    ax.set_ylabel('Candle Count')
+    ax.set_title(f'{"Long" if is_long else "Short"} Raw Distribution - {timeframe}')
+    ax.grid(True, alpha=0.3)
     
-    # Compound growth
-    ax2.bar(histogram_df['target_pct'], histogram_df['total_gain_compound'], width=width, alpha=0.7, color='green')
-    ax2.set_xlabel('Target Take-Profit %')
-    ax2.set_ylabel('Total Gain (Compound)')
-    ax2.grid(True, alpha=0.3)
-    opt_comp = histogram_df.loc[histogram_df['total_gain_compound'].idxmax(), 'target_pct']
-    ax2.axvline(opt_comp, color='green', linestyle='--', label=f'Optimal: {opt_comp:.2f}%')
-    ax2.legend()
+    # Add basic stats
+    total_candles = counts.sum()
+    avg_move = (bin_centers * counts).sum() / total_candles if total_candles > 0 else 0
+    ax.text(0.02, 0.95, f'Total candles: {total_candles}\nAvg move: {avg_move:.2f}%',
+            transform=ax.transAxes, va='top', bbox=dict(boxstyle='round', facecolor='wheat', alpha=0.5))
     
-    filename = output_dir / f"histogram_{'long' if is_long else 'short'}_{timeframe}.png"
+    filename = output_dir / f"raw_histogram_{'long' if is_long else 'short'}_{timeframe}.png"
     plt.tight_layout()
     plt.savefig(filename, dpi=150)
     plt.close()
-    print(f"  Saved histogram: {filename}")
+    logger.info(f"Saved raw histogram: {filename}")
 
-def plot_spectrum(histogram_df, timeframe, is_long, output_dir):
-    """Line chart: total gain vs target % (spectrum)."""
+def plot_spectrum(spectrum_df, timeframe, is_long, output_dir):
+    """Line chart: total gain vs target % (arith & compound)."""
     fig, ax = plt.subplots(figsize=(12, 6))
     
-    ax.plot(histogram_df['target_pct'], histogram_df['total_gain_arith'], marker='o', label='Arithmetic', linewidth=2, color='blue')
-    ax.plot(histogram_df['target_pct'], histogram_df['total_gain_compound'], marker='s', label='Compound', linewidth=2, color='green')
+    ax.plot(spectrum_df['target_pct'], spectrum_df['total_gain_arith'], marker='o', label='Arithmetic', linewidth=2, color='blue')
+    ax.plot(spectrum_df['target_pct'], spectrum_df['total_gain_compound'], marker='s', label='Compound', linewidth=2, color='green')
     
     # Mark optimal points
-    opt_arith = histogram_df.loc[histogram_df['total_gain_arith'].idxmax(), 'target_pct']
-    opt_comp = histogram_df.loc[histogram_df['total_gain_compound'].idxmax(), 'target_pct']
-    ax.axvline(opt_arith, color='blue', linestyle='--', alpha=0.5)
-    ax.axvline(opt_comp, color='green', linestyle='--', alpha=0.5)
+    opt_arith = spectrum_df.loc[spectrum_df['total_gain_arith'].idxmax(), 'target_pct']
+    opt_comp = spectrum_df.loc[spectrum_df['total_gain_compound'].idxmax(), 'target_pct']
+    ax.axvline(opt_arith, color='blue', linestyle='--', alpha=0.5, label=f'Arith opt: {opt_arith:.2f}%')
+    ax.axvline(opt_comp, color='green', linestyle='--', alpha=0.5, label=f'Compound opt: {opt_comp:.2f}%')
     
     ax.set_xlabel('Target Take-Profit %')
     ax.set_ylabel('Total Gain')
@@ -81,10 +82,10 @@ def plot_spectrum(histogram_df, timeframe, is_long, output_dir):
     plt.tight_layout()
     plt.savefig(filename, dpi=150)
     plt.close()
-    print(f"  Saved spectrum: {filename}")
+    logger.info(f"Saved spectrum: {filename}")
 
 def main():
-    parser = argparse.ArgumentParser(description="Multi-timeframe TAO optimizer with histograms and spectrum graphs")
+    parser = argparse.ArgumentParser(description="Multi-timeframe TAO optimizer with raw histograms and spectrum graphs")
     parser.add_argument('--exchange', default='binance', help='Exchange (binance, bybit, coinbase)')
     parser.add_argument('--symbol', default='TAO/USDT', help='Trading symbol')
     parser.add_argument('--timeframes', default='5m,15m,1h,4h,1d', help='Comma-separated timeframes')
@@ -105,64 +106,73 @@ def main():
     data_dir.mkdir(exist_ok=True)
     results_base.mkdir(exist_ok=True)
     
-    # Summary across all timeframes
     overall_summary = []
     
     for tf in timeframes:
-        print(f"\n{'='*60}")
-        print(f"PROCESSING {args.symbol} - {tf}")
-        print('='*60)
-        
-        # Create per-timeframe results directory
+        logger.info(f"\n{'='*60}\nProcessing {args.symbol} - {tf}\n{'='*60}")
         tf_dir = results_base / tf
         tf_dir.mkdir(exist_ok=True)
         
         # Fetch data if needed
         if not args.skip_fetch:
-            print(f"Fetching {args.symbol} {tf} from {args.exchange}...")
+            logger.info(f"Fetching {args.symbol} {tf} from {args.exchange}...")
             original_exchange = config.get('exchange', {}).get('name', 'binance')
             config['exchange'] = {'name': args.exchange, 'enable_rate_limit': True, 'timeout': 30000, 'max_retries': 3}
             
             fetcher = CryptoDataFetcher(args.config)
             df = fetcher.fetch_ohlcv(args.symbol, tf, args.limit_per_tf)
             filename = fetcher.save_to_csv(df, args.symbol, tf, str(data_dir))
-            print(f"Saved data: {filename}")
+            logger.info(f"Data saved: {filename}")
             
             config['exchange'] = {'name': original_exchange, 'enable_rate_limit': True, 'timeout': 30000, 'max_retries': 3}
         else:
             filename = data_dir / f"{args.symbol.replace('/', '_')}_{tf}.csv"
             if not filename.exists():
-                print(f"ERROR: {filename} not found. Fetch first.")
+                logger.error(f"Data file {filename} not found. Use --skip_fetch false to fetch.")
                 continue
             df = pd.read_csv(filename, index_col=0, parse_dates=True)
-            print(f"Loaded data: {len(df)} candles")
+            logger.info(f"Loaded data: {len(df)} candles")
         
-        # Optimize long
+        # Optimizer
         optimizer = LimitOptimizer(config)
         optimizer.config['timeframe'] = tf
+        
+        # Long
+        logger.info("Optimizing LONG...")
         long_res = optimizer.optimize_timeframe(df, is_long=True)
+        long_spectrum = long_res['histogram']  # simulated gain spectrum
+        long_raw = optimizer.compute_raw_histogram(df, is_long=True)
         
-        # Save long histogram CSV
-        long_hist = long_res['histogram']
-        long_hist.to_csv(tf_dir / f"histogram_long_{tf}.csv", index=False)
-        # Save long spectrum graph
-        plot_histogram(long_hist, tf, is_long=True, output_dir=tf_dir)
-        plot_spectrum(long_hist, tf, is_long=True, output_dir=tf_dir)
+        # Save CSVs
+        long_spectrum.to_csv(tf_dir / f"gain_spectrum_long_{tf}.csv", index=False)
+        long_raw.to_csv(tf_dir / f"raw_histogram_long_{tf}.csv", index=False)
         
-        print(f"\nLONG:")
-        print(f"  Optimal (arith): {long_res['optimal_pct_arith']:.2f}% | (compound): {long_res['optimal_pct_compound']:.2f}%")
-        print(f"  Total gain: arith={long_res['expected_total_gain_arith']:.2%} | compound={long_res['expected_total_gain_compound']:.2%}")
+        # Plots
+        plot_raw_histogram(long_raw, tf, is_long=True, output_dir=tf_dir)
+        plot_spectrum(long_spectrum, tf, is_long=True, output_dir=tf_dir)
+        
+        logger.info(f"LONG results:")
+        logger.info(f"  Optimal (arith): {long_res['optimal_pct_arith']:.2f}% | (compound): {long_res['optimal_pct_compound']:.2f}%")
+        logger.info(f"  Total gain: arith={long_res['expected_total_gain_arith']:.2%} | compound={long_res['expected_total_gain_compound']:.2%}")
+        logger.info(f"  Fill rate: {long_res['fill_rate']:.2%} | Win rate: {long_res['win_rate']:.2%}")
         
         # Short if enabled
         if config['short_enabled']:
+            logger.info("Optimizing SHORT...")
             short_res = optimizer.optimize_timeframe(df, is_long=False)
-            short_hist = short_res['histogram']
-            short_hist.to_csv(tf_dir / f"histogram_short_{tf}.csv", index=False)
-            plot_histogram(short_hist, tf, is_long=False, output_dir=tf_dir)
-            plot_spectrum(short_hist, tf, is_long=False, output_dir=tf_dir)
-            print(f"\nSHORT:")
-            print(f"  Optimal (arith): {short_res['optimal_pct_arith']:.2f}% | (compound): {short_res['optimal_pct_compound']:.2f}%")
-            print(f"  Total gain: arith={short_res['expected_total_gain_arith']:.2%} | compound={short_res['expected_total_gain_compound']:.2%}")
+            short_spectrum = short_res['histogram']
+            short_raw = optimizer.compute_raw_histogram(df, is_long=False)
+            
+            short_spectrum.to_csv(tf_dir / f"gain_spectrum_short_{tf}.csv", index=False)
+            short_raw.to_csv(tf_dir / f"raw_histogram_short_{tf}.csv", index=False)
+            
+            plot_raw_histogram(short_raw, tf, is_long=False, output_dir=tf_dir)
+            plot_spectrum(short_spectrum, tf, is_long=False, output_dir=tf_dir)
+            
+            logger.info(f"SHORT results:")
+            logger.info(f"  Optimal (arith): {short_res['optimal_pct_arith']:.2f}% | (compound): {short_res['optimal_pct_compound']:.2f}%")
+            logger.info(f"  Total gain: arith={short_res['expected_total_gain_arith']:.2%} | compound={short_res['expected_total_gain_compound']:.2%}")
+            logger.info(f"  Fill rate: {short_res['fill_rate']:.2%} | Win rate: {short_res['win_rate']:.2%}")
         else:
             short_res = None
         
@@ -193,17 +203,11 @@ def main():
     summary_df = pd.DataFrame(overall_summary)
     summary_csv = results_base / "tao_multi_timeframe_summary.csv"
     summary_df.to_csv(summary_csv, index=False)
-    print(f"\n{'='*60}")
-    print(f"✅ ALL TIMEFRAMES COMPLETE")
-    print(f"Summary saved: {summary_csv}")
-    print(f"Results directory: {results_base}/")
-    print(f"  For each timeframe you'll find:")
-    print(f"    - histogram_long_*.png (dual subplot)")
-    print(f"    - spectrum_long_*.png (line chart)")
-    print(f"    - histogram_short_*.png (if short enabled)")
-    print(f"    - spectrum_short_*.png (if short enabled)")
-    print(f"    - histogram_*_*.csv (raw data)")
-    print(f"    - (also in {data_dir}/ for raw OHLCV)")
+    logger.info(f"\n{'='*60}")
+    logger.info("✅ ALL TIMEFRAMES COMPLETE")
+    logger.info(f"Summary CSV: {summary_csv}")
+    logger.info(f"Results directory: {results_base}/")
+    logger.info("Per timeframe: raw_histogram_*.png, spectrum_*.png, and CSV files")
 
 if __name__ == "__main__":
     main()
