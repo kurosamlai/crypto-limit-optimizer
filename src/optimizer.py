@@ -6,6 +6,9 @@ import pandas as pd
 import numpy as np
 from typing import List, Tuple, Dict
 from tqdm import tqdm
+import logging
+
+logger = logging.getLogger(__name__)
 
 class LimitOptimizer:
     def __init__(self, config: Dict):
@@ -127,6 +130,53 @@ class LimitOptimizer:
             raise NotImplementedError("Sharpe requires storing per-trade gains")
         idx = histogram_df[metric].idxmax()
         return histogram_df.loc[idx, 'target_pct']
+    
+    def _compute_bin_edges(self, data_percent: np.ndarray) -> np.ndarray:
+        """Compute histogram bin edges using Freedman-Diaconis rule."""
+        n = len(data_percent)
+        if n < 2:
+            # Not enough data; return simple default
+            return np.array([data_percent.min(), data_percent.max() + 0.1]) if n > 0 else np.array([0, 1])
+        
+        q25 = np.percentile(data_percent, 25)
+        q75 = np.percentile(data_percent, 75)
+        iqr = q75 - q25
+        if iqr == 0:
+            bin_width = 3.5 * np.std(data_percent) / (n ** (1/3))
+        else:
+            bin_width = 2 * iqr / (n ** (1/3))
+        if bin_width <= 0:
+            bin_width = 0.1  # fallback
+        
+        data_min = data_percent.min()
+        data_max = data_percent.max()
+        start = np.floor(data_min / bin_width) * bin_width
+        end = np.ceil(data_max / bin_width) * bin_width
+        num_bins = max(10, min(100, int(np.ceil((end - start) / bin_width))))
+        return np.linspace(start, end, num_bins + 1)
+    
+    def compute_raw_histogram(self, df: pd.DataFrame, is_long: bool = True) -> pd.DataFrame:
+        """
+        Compute frequency histogram of raw price moves (high-open)/open.
+        Returns DataFrame with columns: bin_center, count, density.
+        """
+        if is_long:
+            moves = df['high_open_pct'].values * 100  # convert to percent
+        else:
+            moves = df['low_open_pct'].values * 100
+        
+        edges = self._compute_bin_edges(moves)
+        counts, _ = np.histogram(moves, bins=edges)
+        bin_centers = (edges[:-1] + edges[1:]) / 2
+        density = counts / counts.sum() if counts.sum() > 0 else counts
+        
+        result = pd.DataFrame({
+            'bin_center': bin_centers,
+            'count': counts,
+            'density': density
+        })
+        logger.debug(f"Raw histogram computed: {len(result)} bins, range [{moves.min():.2f}%, {moves.max():.2f}%]")
+        return result
     
     def optimize_timeframe(self, df: pd.DataFrame, is_long: bool = True) -> Dict:
         """Run optimization for a single timeframe DataFrame."""
