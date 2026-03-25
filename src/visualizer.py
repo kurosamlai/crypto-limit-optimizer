@@ -17,8 +17,17 @@ class ResultVisualizer:
         """Plot both arithmetic and compound gain histograms."""
         fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(12, 8), sharex=True)
         
+        # Dynamic bar width based on bin spacing
+        bin_centers = histogram_df['target_pct'].values
+        if len(bin_centers) > 1:
+            # Estimate width from median difference between consecutive bins
+            diffs = np.diff(np.sort(bin_centers))
+            width = np.median(diffs) * 0.8  # 80% of median spacing
+        else:
+            width = 0.1
+        
         # Arithmetic sum
-        ax1.bar(histogram_df['target_pct'], histogram_df['total_gain_arith'], width=0.8, alpha=0.7, color='blue')
+        ax1.bar(histogram_df['target_pct'], histogram_df['total_gain_arith'], width=width, alpha=0.7, color='blue')
         ax1.set_ylabel('Total Gain (Arithmetic Sum)')
         ax1.set_title(f'{"Long" if is_long else "Short"} Optimization - {timeframe}')
         ax1.grid(True, alpha=0.3)
@@ -27,7 +36,7 @@ class ResultVisualizer:
         ax1.legend()
         
         # Compound growth
-        ax2.bar(histogram_df['target_pct'], histogram_df['total_gain_compound'], width=0.8, alpha=0.7, color='green')
+        ax2.bar(histogram_df['target_pct'], histogram_df['total_gain_compound'], width=width, alpha=0.7, color='green')
         ax2.set_xlabel('Target Take-Profit %')
         ax2.set_ylabel('Total Gain (Compound)')
         ax2.grid(True, alpha=0.3)

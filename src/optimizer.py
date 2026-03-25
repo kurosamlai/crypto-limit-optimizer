@@ -15,19 +15,68 @@ class LimitOptimizer:
         self.fee_rate = config['fee_rate']
         self.slippage = config['slippage']
     
+    def _compute_dynamic_bins(self, price_move_series: pd.Series) -> List[float]:
+        """Compute optimal histogram bin edges using Freedman-Diaconis rule."""
+        import numpy as np
+        data = price_move_series.dropna() * 100  # convert to percentage
+        if len(data) < 2:
+            return self.config.get('gain_percentages', [0.1, 0.5, 1, 2, 3, 5])
+        
+        # Freedman-Diaconis: bin_width = 2 * IQR * n^(-1/3)
+        q25 = np.percentile(data, 25)
+        q75 = np.percentile(data, 75)
+        iqr = q75 - q25
+        n = len(data)
+        
+        if iqr == 0:
+            # Fallback to Scott's rule or simple heuristic
+            bin_width = 3.5 * np.std(data) / (n ** (1/3))
+        else:
+            bin_width = 2 * iqr / (n ** (1/3))
+        
+        if bin_width <= 0:
+            bin_width = 0.1  # default 0.1% if calculation fails
+        
+        # Create bins from min to max, with some padding
+        data_min = data.min()
+        data_max = data.max()
+        # Round to nice numbers
+        start = np.floor(data_min / bin_width) * bin_width
+        end = np.ceil(data_max / bin_width) * bin_width
+        
+        num_bins = int(np.ceil((end - start) / bin_width))
+        # Ensure we have at least 10 bins, at most 100
+        num_bins = max(10, min(100, num_bins))
+        
+        bin_edges = np.linspace(start, end, num_bins + 1)
+        # Use bin centers as target percentages (convert back to float)
+        target_percentages = ((bin_edges[:-1] + bin_edges[1:]) / 2).tolist()
+        
+        # Round to 2 decimal places for readability
+        target_percentages = [round(p, 2) for p in target_percentages]
+        
+        return sorted(set(target_percentages))  # remove duplicates
+    
     def compute_gain_histogram(self, df: pd.DataFrame, is_long: bool = True) -> pd.DataFrame:
         """
         For each target percentage, simulate limit orders across all candles.
+        Uses dynamic bin selection if gain_percentages is not provided in config.
         Returns a DataFrame with both arithmetic sum and compound total gain.
         """
-        results = []
-        
         if is_long:
             price_move_series = df['high_open_pct']
         else:
             price_move_series = df['low_open_pct']
         
-        for target_pct in tqdm(self.gain_percentages, desc="Optimizing percentages"):
+        # Determine target percentages dynamically if not specified
+        if 'gain_percentages' in self.config and self.config['gain_percentages']:
+            target_percentages = self.config['gain_percentages']
+        else:
+            target_percentages = self._compute_dynamic_bins(price_move_series)
+        
+        results = []
+        
+        for target_pct in tqdm(target_percentages, desc="Optimizing percentages"):
             total_gain_arith = 0.0
             compound_factor = 1.0
             fills = 0
