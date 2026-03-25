@@ -58,24 +58,31 @@ python src/visualizer.py --input results/
 
 ## Testing with TAO/USD
 
-A dedicated test script is provided:
-
+### Single timeframe
 ```bash
 python test_tao.py --exchange binance --symbol TAO/USDT --timeframe 5m --limit 2000
 ```
 
-This will:
-- Fetch TAO/USDT 5-minute candles from Binance (or Bybit, Coinbase, etc.)
-- Run optimization for both long and short
-- Output CSV files and PNG plots to `results/`
+### Multi-timeframe (recommended)
+Runs 5m, 15m, 1h, 4h, 1d and generates both histogram and spectrum graphs:
+```bash
+python test_tao_multi.py --exchange binance --symbol TAO/USDT --limit_per_tf 2000
+```
+Outputs organized in `results_tao/`:
+- `5m/`, `15m/`, `1h/`, `4h/`, `1d/` each contain:
+  - `histogram_long_*.png` (dual subplot: arithmetic + compound)
+  - `spectrum_long_*.png` (line chart: gain vs target %)
+  - `histogram_short_*.png` & `spectrum_short_*.png` (if short enabled)
+  - `histogram_*_*.csv` (raw histogram data)
+- `tao_multi_timeframe_summary.csv` (aggregated optimal percentages & gains)
 
 **Data sources for TAO:**
 - **Binance** (TAO/USDT): most liquid, 5m/1h/1d available
-- **Bybit** (TAO/USD): TAO/USD perpetual futures
+- **Bybit** (TAO/USD): perpetual futures
 - **Coinbase** (TAO/USD): spot
-- **Kraken**: may have TAO/USD
+- **Kraken**: may offer TAO/USD
 
-Note: TAO is a smaller-cap crypto; lower timeframes (1m) may have gaps. Use 5m or higher for continuity. The `--limit` controls lookback period (e.g., 2000 candles of 5m ≈ 7 days).
+**Note:** TAO is a smaller-cap crypto; 1m candles may have gaps. Prefer 5m or higher. 2000 candles ≈ 7 days for 5m, 50 days for 1h, 2000 days for 1d.
 
 ## Configuration
 
