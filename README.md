@@ -56,6 +56,27 @@ python src/optimizer.py --input data/BTC_USDT_5m.csv --output results/
 python src/visualizer.py --input results/
 ```
 
+## Testing with TAO/USD
+
+A dedicated test script is provided:
+
+```bash
+python test_tao.py --exchange binance --symbol TAO/USDT --timeframe 5m --limit 2000
+```
+
+This will:
+- Fetch TAO/USDT 5-minute candles from Binance (or Bybit, Coinbase, etc.)
+- Run optimization for both long and short
+- Output CSV files and PNG plots to `results/`
+
+**Data sources for TAO:**
+- **Binance** (TAO/USDT): most liquid, 5m/1h/1d available
+- **Bybit** (TAO/USD): TAO/USD perpetual futures
+- **Coinbase** (TAO/USD): spot
+- **Kraken**: may have TAO/USD
+
+Note: TAO is a smaller-cap crypto; lower timeframes (1m) may have gaps. Use 5m or higher for continuity. The `--limit` controls lookback period (e.g., 2000 candles of 5m ≈ 7 days).
+
 ## Configuration
 
 Edit `configs/default.yaml`:
@@ -63,6 +84,7 @@ Edit `configs/default.yaml`:
 ```yaml
 timeframes: ["1m", "5m", "15m", "1h", "4h", "1d"]
 lookback_candles: 1000
+# Optional: leave empty [] to use dynamic binning based on data distribution
 gain_percentages: [0.1, 0.2, 0.5, 1, 2, 3, 5, 8, 10]
 include_fallback: true   # sell at close if limit not hit
 short_enabled: true
@@ -72,6 +94,8 @@ metrics:
   - win_rate
   - max_drawdown
 ```
+
+**Dynamic binning:** If `gain_percentages` is omitted or empty, the optimizer will automatically compute optimal histogram bins using the Freedman-Diaconis rule, adapted to the actual distribution of price moves in your dataset. This yields meaningful resolution regardless of volatility.
 
 ## Key Implementation Notes
 
